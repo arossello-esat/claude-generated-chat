@@ -27,6 +27,9 @@ install_manifest.txt
 *.lib
 *.dll
 
+# Claude Code (local machine settings)
+.claude/
+
 # OS
 .DS_Store
 Thumbs.db
