@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Masterclass Chat</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+    <h1>Masterclass Chat</h1>
+    <span id="status" class="disconnected">Connecting...</span>
+</header>
+
+<div id="messages"></div>
+
+<div id="input-bar">
+    <input id="msg-input" type="text" placeholder="Type a message and press Enter..."
+           autocomplete="off" disabled />
+    <button id="send-btn" disabled>Send</button>
+</div>
+
+<script>
+    // --- Nickname ---
+    const nickname = (prompt("Enter your nickname:") || "").trim();
+    if (!nickname) {
+        document.getElementById("status").textContent = "No nickname — please reload.";
+        throw new Error("No nickname provided");
+    }
+
+    // --- DOM refs ---
+    const messagesEl = document.getElementById("messages");
+    const inputEl    = document.getElementById("msg-input");
+    const sendBtn    = document.getElementById("send-btn");
+    const statusEl   = document.getElementById("status");
+
+    // --- Append a message to the chat window ---
+    function appendMessage(type, content) {
+        const div = document.createElement("div");
+        div.className = "msg";
+
+        if (type === "chat") {
+            div.classList.add("msg-chat");
+            const nick = document.createElement("span");
+            nick.className = "nick";
+            nick.textContent = "<" + content.nickname + "> ";
+            const text = document.createElement("span");
+            text.className = "text";
+            text.textContent = content.text;
+            div.appendChild(nick);
+            div.appendChild(text);
+        } else if (type === "system") {
+            div.classList.add("msg-system");
+            div.textContent = "* " + content.text;
+        } else if (type === "error") {
+            div.classList.add("msg-error");
+            div.textContent = "Error: " + content.text;
+        }
+
+        messagesEl.appendChild(div);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    // --- WebSocket ---
+    const ws = new WebSocket("ws://" + location.host + "/ws");
+
+    ws.onopen = function() {
+        statusEl.textContent = "Connected as " + nickname;
+        statusEl.className = "connected";
+        ws.send(JSON.stringify({ type: "join", nickname: nickname }));
+    };
+
+    ws.onmessage = function(event) {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === "chat") {
+            appendMessage("chat", msg);
+        } else if (msg.type === "system") {
+            appendMessage("system", msg);
+        } else if (msg.type === "error") {
+            appendMessage("error", msg);
+            // If nickname was rejected, disable input
+            if (msg.text.includes("already in use")) {
+                inputEl.disabled = true;
+                sendBtn.disabled = true;
+                statusEl.textContent = "Nickname taken — please reload.";
+                statusEl.className = "disconnected";
+            }
+        }
+    };
+
+    ws.onclose = function() {
+        statusEl.textContent = "Disconnected";
+        statusEl.className = "disconnected";
+        inputEl.disabled = true;
+        sendBtn.disabled = true;
+        appendMessage("system", { text: "Disconnected from server." });
+    };
+
+    ws.onerror = function() {
+        appendMessage("error", { text: "WebSocket connection error." });
+    };
+
+    // --- Send message ---
+    function sendMessage() {
+        const text = inputEl.value.trim();
+        if (!text || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({ type: "chat", text: text }));
+        inputEl.value = "";
+    }
+
+    sendBtn.onclick = sendMessage;
+
+    inputEl.addEventListener("keydown", function(e) {
+        if (e.key === "Enter") sendMessage();
+    });
+
+    // Enable input once we're connected (onopen fires after ws handshake,
+    // but we wait for the join to be accepted — no error — before enabling)
+    ws.onopen = function() {
+        statusEl.textContent = "Connected as " + nickname;
+        statusEl.className = "connected";
+        inputEl.disabled = false;
+        sendBtn.disabled = false;
+        inputEl.focus();
+        ws.send(JSON.stringify({ type: "join", nickname: nickname }));
+    };
+</script>
+
+</body>
+</html>
